@@ -98,16 +98,13 @@ export function calculateScore(verification) {
   if (verification.github) {
     const gh = verification.github;
 
-if (verification.github) {
-  const gh = verification.github;
-  if (gh.profile) {
-    breakdown.push({ check: 'GitHub profile exists', status: 'pass', weight: 6, note: `${gh.profile.publicRepos ?? 'Unknown'} public repositories` });
-  } else if (gh.status === 'fail') {
-    breakdown.push({ check: 'GitHub profile exists', status: 'fail', weight: 6, note: gh.reason || 'GitHub profile could not be verified' });
-  } else {
-    breakdown.push({ check: 'GitHub profile exists', status: 'uncertain', weight: 6, note: gh.reason || 'GitHub username missing or could not be checked' });
-  }
-}
+    if (gh.profile) {
+      breakdown.push({ check: 'GitHub profile exists', status: 'pass', weight: 6, note: `${gh.profile.publicRepos ?? 'Unknown'} public repositories` });
+    } else if (gh.status === 'fail') {
+      breakdown.push({ check: 'GitHub profile exists', status: 'fail', weight: 6, note: gh.reason || 'GitHub profile could not be verified' });
+    } else {
+      breakdown.push({ check: 'GitHub profile exists', status: 'uncertain', weight: 6, note: gh.reason || 'GitHub username missing or could not be checked' });
+    }
 
     // Project repository verification
     if (Array.isArray(gh.projectChecks) && gh.projectChecks.length > 0) {
@@ -143,6 +140,57 @@ if (verification.github) {
         note: `${Math.round(ratio * 100)}% of claimed skills found in repository languages`
       });
     }
+  }
+
+  // Competitive programming check (Codeforces authoritative; LeetCode/GFG/HackerRank best-effort)
+  if (verification.competitiveProgramming) {
+    const cp = verification.competitiveProgramming;
+
+    if (Array.isArray(cp.platforms) && cp.platforms.length > 0) {
+      for (const platform of cp.platforms) {
+        let platformStatus = 'uncertain';
+        if (platform.status === 'pass') platformStatus = 'pass';
+        else if (platform.status === 'fail') platformStatus = 'fail';
+        else if (platform.status === 'partial') platformStatus = 'partial';
+
+        breakdown.push({
+          check: `Competitive programming: ${platform.platform}`,
+          status: platformStatus,
+          weight: 5,
+          note: platform.note || platform.reason || 'Platform check result'
+        });
+      }
+    } else {
+      breakdown.push({
+        check: 'Competitive programming',
+        status: 'uncertain',
+        weight: 5,
+        note: cp.reason || 'No competitive programming handles found on resume'
+      });
+    }
+  }
+
+  // Certificate check (link-based; unverifiable certificates don't count against the candidate)
+  if (verification.certificates) {
+    const certs = verification.certificates;
+
+    if (Array.isArray(certs.certificateChecks) && certs.certificateChecks.length > 0) {
+      for (const cert of certs.certificateChecks) {
+        let certStatus = 'uncertain';
+        if (cert.status === 'pass') certStatus = 'pass';
+        else if (cert.status === 'fail') certStatus = 'fail';
+        else if (cert.status === 'partial') certStatus = 'partial';
+
+        breakdown.push({
+          check: `Certificate: ${cert.title || 'Unnamed certificate'}`,
+          status: certStatus,
+          weight: 4,
+          note: cert.note || cert.reason || 'Certificate verification result'
+        });
+      }
+    }
+    // No certificates claimed on the resume is not pushed into the breakdown at
+    // all — absence of a certificate claim shouldn't cost or earn any score.
   }
 
   // Weighted score: pass=1, partial=0.5, uncertain=0.4, fail=0
@@ -187,6 +235,6 @@ if (verification.github) {
     bucket,
     breakdown,
     disclaimer:
-      'This score reflects evidence gathered from available checks (institution records, candidate data, GitHub activity, work experience) and represents estimated credibility, not absolute certainty. No automated system can verify a resume with 100% confidence.'
+      'This score reflects evidence gathered from available checks (institution records, candidate data, GitHub activity, competitive programming profiles, certificates, work experience) and represents estimated credibility, not absolute certainty. No automated system can verify a resume with 100% confidence.'
   };
 }

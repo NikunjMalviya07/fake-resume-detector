@@ -10,7 +10,12 @@
     "seed:students": "node data/seedStudents.js",
     "seed:companies": "node data/seedCompanies.js",
     "test:github": "node scripts/testGithub.js",
-    "list:all-commits": "node scripts/listAllCommits.js"
+    "list:all-commits": "node scripts/listAllCommits.js",
+    "test:competitive": "node scripts/testCompetitive.js",
+"test:certificates": "node scripts/testCertificates.js",
+"test:all": "node scripts/testAllStudents.js",
+"test:all-github": "node scripts/testAllGithub.js",
+"test:final": "node scripts/finalCheck.js"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +25,7 @@
     "@google/generative-ai": "^0.24.1",
     "axios": "^1.20.0",
     "bcryptjs": "^3.0.3",
+    "cheerio": "^1.2.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.8",

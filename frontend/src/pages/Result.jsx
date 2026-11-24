@@ -71,23 +71,60 @@ export default function Result() {
       </Card>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Card title="Education verification" right={<StatusBadge status={edu?.status} />}>
+                <Card title="Education verification" right={<StatusBadge status={edu?.status} />}>
           <p>Matched institution: <strong>{edu?.matchedInstitution || "None found"}</strong></p>
-          <p className="mt-1 text-sm text-slate-400">Confidence {pct(edu?.confidence)} · Degree {edu?.degreeMatch ? "matches" : "not confirmed"}</p>
+          {edu?.reason && <p className="mt-1 text-sm text-slate-400">{edu.reason}</p>}
+          <ul className="mt-3 space-y-3">
+            <li className="border-b border-slate-800 pb-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span>Institution recognized</span>
+                <StatusBadge status={edu?.status} />
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                Confidence {pct(edu?.confidence)}
+                {edu?.resolvedFrom && ` · Resolved from "${edu.resolvedFrom}"`}
+              </div>
+            </li>
+            <li className="pb-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span>Degree recognized</span>
+                <StatusBadge status={edu?.degreeMatch == null ? "not_mentioned" : edu.degreeMatch ? "pass" : "fail"} />
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {edu?.degreeMatch == null
+                  ? "Degree not checked"
+                  : edu.degreeMatch
+                  ? "Matches this institution's recognized degrees"
+                  : "Not among this institution's recognized degrees"}
+              </div>
+            </li>
+          </ul>
         </Card>
 
         <Card title="Candidate record match" right={<StatusBadge status={rec?.status} />}>
-          {rec?.matchedRecord
-            ? <p>Found: <strong>{rec.matchedRecord.name}</strong>, {rec.matchedRecord.college}</p>
-            : <p className="text-slate-400">No matching candidate record.</p>}
-          <ul className="mt-3 space-y-2">
-            {Object.entries(rec?.checks ?? {}).map(([k, val]) => (
-              <li key={k} className="flex items-center justify-between border-b border-slate-800 pb-2 text-sm capitalize last:border-0">
-                {k.replace(/Match$/, "").replace(/([A-Z])/g, " $1").toLowerCase()} <StatusBadge status={val} />
-              </li>
-            ))}
-          </ul>
-        </Card>
+  {rec?.matchedRecord
+    ? <p>Found: <strong>{rec.matchedRecord.name}</strong>, {rec.matchedRecord.college}</p>
+    : <p className="text-slate-400">No matching candidate record.</p>}
+  {rec?.note && <p className="mt-1 text-sm text-slate-400">{rec.note}</p>}
+  <ul className="mt-3 space-y-3">
+    {Object.entries(rec?.checks ?? {}).map(([k, val]) => (
+      <li key={k} className="border-b border-slate-800 pb-2 text-sm last:border-0">
+        <div className="flex items-center justify-between">
+          <span className="capitalize">{k.replace(/Match$/, "").replace(/([A-Z])/g, " $1").toLowerCase()}</span>
+          <StatusBadge status={val.status} />
+        </div>
+        <div className="mt-1 text-xs text-slate-500">
+          {val.status === "not_mentioned" && (val.reason || "Not mentioned on resume")}
+          {val.resumeValue !== undefined && val.recordValue !== undefined &&
+            `Resume: ${val.resumeValue} · Our record: ${val.recordValue}`}
+          {val.recordedCollege !== undefined &&
+            `Resume: "${val.resumeStated}" · Our record: "${val.recordedCollege}"${val.resolvedAs ? ` (resolved as "${val.resolvedAs}")` : ""}`}
+          {val.confidence !== undefined && ` · Confidence ${pct(val.confidence)}`}
+        </div>
+      </li>
+    ))}
+  </ul>
+</Card>
       </div>
 
       {/* GitHub */}

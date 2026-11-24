@@ -76,6 +76,50 @@ function compareField(resumeValue, recordValue, tolerance, label) {
   return { status: pass ? 'pass' : 'fail', resumeValue, recordValue };
 }
 
+function compareCollege(resumeCollege, recordCollege) {
+  const resolved = resolveCollegeName(resumeCollege);
+  const candidates = [resumeCollege, resolved, resumeCollege.split(',')[0].trim()].filter(Boolean);
+
+  // Exact (case-insensitive) match short-circuits — this is the common case,
+  // and should never be left to fuzzy scoring, which can score a short
+  // abbreviated alias poorly against a long official name even when they
+  // clearly refer to the exact same institution (as just happened: the
+  // resume text and the DB record were IDENTICAL, but comparing the
+  // resolved short form "LNCT Bhopal" against the long official name
+  // scored 0% anyway).
+  const normalizedRecord = recordCollege.trim().toLowerCase();
+  if (candidates.some(c => c.trim().toLowerCase() === normalizedRecord)) {
+    return {
+      status: 'pass',
+      confidence: 1,
+      recordedCollege: recordCollege,
+      resumeStated: resumeCollege,
+      resolvedAs: resolved
+    };
+  }
+
+  // Otherwise, try fuzzy matching with every candidate form (raw text, alias,
+  // primary) and take the best score — a short alias and the full resume
+  // text can score very differently against the same target record.
+  const fuse = new Fuse([{ college: recordCollege }], { keys: ['college'], threshold: 0.6, includeScore: true });
+  let bestConfidence = 0;
+  for (const candidate of candidates) {
+    const result = fuse.search(candidate);
+    if (result.length > 0) {
+      const confidence = 1 - (result[0].score ?? 0);
+      if (confidence > bestConfidence) bestConfidence = confidence;
+    }
+  }
+
+  return {
+    status: bestConfidence >= 0.4 ? 'pass' : 'uncertain',
+    confidence: Number(bestConfidence.toFixed(2)),
+    recordedCollege: recordCollege,
+    resumeStated: resumeCollege,
+    resolvedAs: resolved
+  };
+}
+
 export async function verifyStudentRecord(structuredData) {
   const { name, college, cgpa, passingYear, tenthPassingYear, twelfthPassingYear } = structuredData;
 
@@ -83,22 +127,30 @@ export async function verifyStudentRecord(structuredData) {
     return { status: 'uncertain', reason: 'Missing name or college on resume, cannot check candidate record' };
   }
 
-  const resolvedCollege = resolveCollegeName(college);
-  const collegePrimary = resolvedCollege || college.split(',')[0].trim();
+  // Previously this pre-filtered students by a MongoDB regex match on the
+  // college string BEFORE ever running name matching. That regex required
+  // the resume's college text to appear as a literal, contiguous substring
+  // of the DB's college field — which silently fails for something as
+  // ordinary as "LNCT Bhopal" not appearing contiguously inside "Lakshmi
+  // Narain College of Technology (LNCT), Bhopal" (the "), " in between
+  // breaks the substring match). A genuine student record was being
+  // excluded before Fuse ever got a chance to match on name at all.
+  //
+  // Fix: fetch all students (our mock DB is small enough that this is
+  // cheap) and fuzzy-match on name directly. College is then checked
+  // afterward as a real secondary signal, not a gate — and not hardcoded
+  // to always pass, which it previously was.
+  const allStudents = await Student.find({});
 
-  const candidates = await Student.find({
-    college: { $regex: resolvedCollege || collegePrimary, $options: 'i' }
-  });
-
-  if (candidates.length === 0) {
-    return { status: 'not_recognized', reason: `No student records found for college "${collegePrimary}" in our mock database` };
+  if (allStudents.length === 0) {
+    return { status: 'uncertain', reason: 'No student records exist in our mock database' };
   }
 
-  const fuse = new Fuse(candidates, { keys: ['name'], threshold: 0.35, includeScore: true });
+  const fuse = new Fuse(allStudents, { keys: ['name'], threshold: 0.35, includeScore: true });
   const result = fuse.search(name);
 
   if (result.length === 0) {
-    return { status: 'not_recognized', reason: `No matching student record found for "${name}" at "${collegePrimary}"`, matchedCollege: collegePrimary };
+    return { status: 'not_recognized', reason: `No matching student record found for "${name}"` };
   }
 
   const record = result[0].item;
@@ -106,7 +158,7 @@ export async function verifyStudentRecord(structuredData) {
 
   const checks = {
     nameMatch: { status: 'pass', confidence: Number(nameConfidence.toFixed(2)) },
-    collegeMatch: { status: 'pass', recordedCollege: record.college, resumeStated: college, resolvedAs: resolvedCollege },
+    collegeMatch: compareCollege(college, record.college),
     cgpaMatch: compareField(cgpa, record.cgpa, 0.3, 'CGPA'),
     graduationYearMatch: compareField(passingYear, record.graduationYear, 1, 'Graduation year'),
     tenthYearMatch: compareField(tenthPassingYear, record.tenthPassingYear, 1, '10th passing year'),
@@ -115,7 +167,7 @@ export async function verifyStudentRecord(structuredData) {
 
   const comparedChecks = [checks.cgpaMatch, checks.graduationYearMatch, checks.tenthYearMatch, checks.twelfthYearMatch]
     .filter(c => c.status !== 'not_mentioned');
-  const anyHardFail = comparedChecks.some(c => c.status === 'fail');
+  const anyHardFail = comparedChecks.some(c => c.status === 'fail') || checks.collegeMatch.status === 'uncertain';
   const missingFields = Object.entries(checks).filter(([, c]) => c.status === 'not_mentioned').map(([k]) => k);
 
   let status;

@@ -24,7 +24,12 @@ You are a resume parser. Extract structured data from the resume text below and 
     { "company": null, "role": null, "duration": null }
   ],
   "githubUsername": null,
-  "linkedinUrl": null
+  "linkedinUrl": null,
+  competitiveProgramming: {
+  codeforces: { handle: string|null, claimedRating: number|null, claimedSolvedCount: number|null },
+  leetcode: { username: string|null, claimedSolvedCount: number|null }
+},
+certifications: [ { title: string, issuer: string, verifyUrl: string|null } ]
 }
 
 Rules:

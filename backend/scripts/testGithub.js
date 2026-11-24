@@ -6,13 +6,28 @@ import { verifyGithub } from '../services/githubService.js';
 // Edit this object to match whatever you want to test —
 // this is exactly the shape `structuredData` normally has after Gemini extraction.
 const testData = {
-  githubUsername: 'poorviagrawal04',
-  skills: ['C', 'C++', 'Python', 'HTML', 'CSS', 'Git', 'GitHub', 'Visual Studio Code'],
+  githubUsername: 'madhavr432',
+  skills: ['Python', 'C++', 'C', 'SQL', 'HTML', 'NumPy', 'pandas', 'FastAPI', 'PostgreSQL', 'Git', 'GitHub', 'JavaScript'],
   projects: [
     {
-      title: 'Smart India Hackathon (SIH) 2026 — Problem Statement SIH26139',
-      description: 'Collaborated with a team on a technology solution developed for the Smart India Hackathon, contributing to backend-related tasks. Supported the project presentation and worked in a team development setting, coordinating contributions with teammates and building familiarity with backend implementation workflows.',
-      githubUrl: 'https://github.com/Discos1ty/MAGI'
+      title: 'Smart Presence — Attendance Management System',
+      description: 'Designed around QR-based attendance sessions, registered-device verification, native biometric authentication, and BLE proximity checks, with backend validation to help prevent proxy attendance.',
+      githubUrl: null
+    },
+    {
+      title: 'FastAPI Patient Management',
+      description: 'Built a Python REST API using FastAPI and Pydantic to model patient records, including patient ID, name, city, age, gender, height, and weight, with a computed BMI value.',
+      githubUrl: null
+    },
+    {
+      title: 'Jarvis — Voice Assistant',
+      description: 'Developed a Python voice assistant with speech recognition and text-to-speech. Features include web/YouTube searches, opening websites, Wikipedia summaries, screenshots, YouTube controls, and Hindi translation.',
+      githubUrl: null
+    },
+    {
+      title: 'CivicSync — Civic Challenge Platform',
+      description: 'Contributed to backend design for a platform concept that uses AI-assisted civic complaint categorization and prioritization, and matches challenges with relevant expertise.',
+      githubUrl: null
     }
   ]
 };

@@ -3,6 +3,8 @@ import { extractTextFromResume } from '../services/ocrService.js';
 import { extractResumeData } from '../services/extractService.js';
 import { verifyEducation, verifyStudentRecord } from '../services/educationService.js';
 import { verifyGithub } from '../services/githubService.js';
+import { verifyCompetitiveProgramming } from '../services/competitiveProgrammingService.js';
+import { verifyCertificates } from '../services/certificateService.js';
 import { calculateScore } from '../services/scoringService.js';
 import { buildExperienceEntries, sendExperienceVerificationEmails } from '../services/experienceVerificationService.js';
 import { getCachedExtraction, setCachedExtraction } from '../utils/extractionCache.js';
@@ -30,6 +32,9 @@ export async function uploadResume(req, res) {
   const studentRecordCheck = await verifyStudentRecord(structuredData);
   const githubResult = await verifyGithub(structuredData);
   const experienceEntries = await buildExperienceEntries(structuredData.experience);
+  const competitiveProgrammingResult = await verifyCompetitiveProgramming(structuredData);
+  const certificateResult = await verifyCertificates(structuredData);
+
 
   const verification = {
     education: educationCheck,

@@ -4,143 +4,247 @@ import Student from '../model/Student.js';
 
 dotenv.config();
 
-// Fully pre-defined, static dataset — this IS the "ground truth" database
-// we compare extracted resume data against. Nothing here is randomly
-// generated; every value is fixed so results are 100% repeatable.
+// Real-class dataset, built from 17 actual classmates' resumes. 9 are
+// accurate (should VERIFY/PASS). 8 have one deliberately falsified field
+// each (should trigger a mismatch) to test that verifyStudentRecord
+// actually catches fraud rather than always passing. Palak Nayak is
+// intentionally left OUT of this collection entirely — her resume should
+// come back "no matching candidate record found".
+//
+// MANIPULATED RECORDS (for your own reference while testing — not stored):
+//   Mohd Bashar       -> cgpa 5.42 (resume claims 8.24)
+//   Manthan Nagrani    -> graduationYear 2026 (resume implies 2029)
+//   Nikunj Malviya      -> tenthPercentage 68 (resume claims 91.8)
+//   Parth Soni          -> cgpa 4.3 (resume claims 7.7)
+//   Mayank Yadav        -> college "Sagar Institute of Research & Technology, Bhopal" (resume: LNCT)
+//   Manvee Chouhan      -> twelfthPercentage 61.2 (resume claims 86.8)
+//   Poorvi Agrawal      -> cgpa 6.50 (resume claims 9.05)
+//   Palak Nayak         -> no record at all (identity/enrollment fraud)
 const students = [
   {
-    name: 'Nikunj Malviya',
-    college: 'OIST Bhopal',
+    name: 'Moksh Chaturvedi',
+    college: 'Lakshmi Narain College of Technology (LNCT)',
     degree: 'B.Tech',
-    cgpa: 8.5,
+    cgpa: 7.8,
     graduationYear: 2029,
-    tenthPercentage: 92,
+    tenthPercentage: 85,
     tenthPassingYear: 2023,
-    tenthSchool: 'R.D. Convent Higher Secondary School',
-    twelfthPercentage: 87,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 80,
     twelfthPassingYear: 2025,
-    twelfthSchool: 'R.D. Convent Higher Secondary School'
+    twelfthSchool: 'Not specified on resume'
   },
   {
-    name: 'Nandani Sharma',
-    college: 'MANIT Bhopal',
+    name: 'Prabhat Kushwaha',
+    college: 'Lakshmi Narayan College of Technology (LNCT), Bhopal',
     degree: 'B.Tech',
-    cgpa: 9.1,
-    graduationYear: 2026,
-    tenthPercentage: 95,
-    tenthPassingYear: 2020,
-    tenthSchool: 'Delhi Public School Bhopal',
-    twelfthPercentage: 91,
-    twelfthPassingYear: 2022,
-    twelfthSchool: 'Delhi Public School Bhopal'
+    cgpa: 8.24,
+    graduationYear: 2029,
+    tenthPercentage: 86.8,
+    tenthPassingYear: 2021,
+    tenthSchool: 'DAV Public School, Waidhan, Singrauli',
+    twelfthPercentage: 86,
+    twelfthPassingYear: 2023,
+    twelfthSchool: 'DAV Public School, Dudichua, Singrauli'
   },
   {
-    name: 'Mona Karale',
-    college: 'OIST Bhopal',
+    name: 'Paarth Mukhiya',
+    college: 'LNCT Bhopal',
     degree: 'B.Tech',
-    cgpa: 7.4,
-    graduationYear: 2025,
-    tenthPercentage: 81,
-    tenthPassingYear: 2019,
-    tenthSchool: 'Carmel Convent School Bhopal',
-    twelfthPercentage: 78,
-    twelfthPassingYear: 2021,
-    twelfthSchool: 'Carmel Convent School Bhopal'
+    cgpa: 8.00,
+    graduationYear: 2029,
+    tenthPercentage: 93.4,
+    tenthPassingYear: 2024,
+    tenthSchool: 'SMPS, Udaipur',
+    twelfthPercentage: 87.2,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'MDS Public School, Udaipur'
   },
   {
     name: 'Prakruti Dongre',
-    college: 'IIIT Bhopal',
+    college: 'LNCT, Bhopal',
     degree: 'B.Tech',
-    cgpa: 8.9,
-    graduationYear: 2027,
-    tenthPercentage: 89,
-    tenthPassingYear: 2021,
-    tenthSchool: "St. Joseph's Convent School",
-    twelfthPercentage: 85,
-    twelfthPassingYear: 2023,
-    twelfthSchool: "St. Joseph's Convent School"
+    cgpa: 7.5,
+    graduationYear: 2029,
+    tenthPercentage: 82,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 78,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Not specified on resume'
   },
   {
-    name: 'Navya Agrawal',
-    college: 'TIT Bhopal',
+    name: 'Nandani',
+    college: 'Lakshmi Narain College of Technology (LNCT), Bhopal',
     degree: 'B.Tech',
-    cgpa: 7.8,
-    graduationYear: 2026,
-    tenthPercentage: 84,
-    tenthPassingYear: 2020,
-    tenthSchool: 'Kendriya Vidyalaya Bhopal',
-    twelfthPercentage: 80,
-    twelfthPassingYear: 2022,
-    twelfthSchool: 'Kendriya Vidyalaya Bhopal'
-  },
-  {
-    name: 'Pushpendra Singh Rajput',
-    college: 'LNCT Bhopal',
-    degree: 'B.Tech',
-    cgpa: 8.2,
-    graduationYear: 2025,
-    tenthPercentage: 88,
-    tenthPassingYear: 2019,
-    tenthSchool: 'Sagar Public School Bhopal',
-    twelfthPercentage: 83,
-    twelfthPassingYear: 2021,
-    twelfthSchool: 'Sagar Public School Bhopal'
-  },
-  {
-    // Deliberate near-duplicate name of the entry above, but a different
-    // person entirely — different college, different everything.
-    // Good test case for name-collision handling.
-    name: 'Pushpendra Rajput',
-    college: 'OIST Bhopal',
-    degree: 'B.Tech',
-    cgpa: 6.9,
-    graduationYear: 2028,
-    tenthPercentage: 76,
+    cgpa: 7.0,
+    graduationYear: 2029,
+    tenthPercentage: 90.6,
     tenthPassingYear: 2022,
-    tenthSchool: 'Campion School Bhopal',
-    twelfthPercentage: 72,
+    tenthSchool: 'DAV Public School, BSEB Colony, Patna',
+    twelfthPercentage: 81.8,
     twelfthPassingYear: 2024,
-    twelfthSchool: 'Campion School Bhopal'
+    twelfthSchool: 'DAV Public School, BSEB Colony, Patna'
   },
   {
-    name: 'Pranay Birla',
-    college: 'MANIT Bhopal',
+    name: 'Paridhi Vaidya',
+    college: 'LNCT Group of Colleges, Bhopal',
     degree: 'B.Tech',
-    cgpa: 9.3,
-    graduationYear: 2027,
-    tenthPercentage: 96,
-    tenthPassingYear: 2021,
-    tenthSchool: 'Bhopal Public School',
-    twelfthPercentage: 93,
-    twelfthPassingYear: 2023,
-    twelfthSchool: 'Bhopal Public School'
+    cgpa: 8.62,
+    graduationYear: 2029,
+    tenthPercentage: 88,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 84.2,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Not specified on resume'
   },
   {
-    name: 'Purvi Agarwal',
-    college: 'IIIT Bhopal',
+    name: 'Parth Nayak',
+    college: 'Lakshmi Narain College of Technology (LNCT), Bhopal',
     degree: 'B.Tech',
-    cgpa: 8.0,
-    graduationYear: 2026,
-    tenthPercentage: 86,
-    tenthPassingYear: 2020,
-    tenthSchool: 'Jahangirabad Public School',
-    twelfthPercentage: 82,
-    twelfthPassingYear: 2022,
-    twelfthSchool: 'Jahangirabad Public School'
+    cgpa: 7.95,
+    graduationYear: 2029,
+    tenthPercentage: 78.4,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Nalanda Public School, Jabalpur',
+    twelfthPercentage: 76.2,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'CMC Senior Secondary School, Jabalpur'
   },
   {
-    name: 'Meet Patel',
-    college: 'TIT Bhopal',
+    name: 'Ojashva Prateek Jadia',
+    college: 'Lakshmi Narain College of Technology, Bhopal',
     degree: 'B.Tech',
-    cgpa: 7.6,
-    graduationYear: 2025,
-    tenthPercentage: 83,
-    tenthPassingYear: 2019,
-    tenthSchool: 'Vikas Vidyalaya Bhopal',
-    twelfthPercentage: 79,
-    twelfthPassingYear: 2021,
-    twelfthSchool: 'Vikas Vidyalaya Bhopal'
+    cgpa: 7.2,
+    graduationYear: 2029,
+    tenthPercentage: 80,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 78,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Not specified on resume'
+  },
+  {
+    name: 'Mona Karale',
+    college: 'Lakshmi Narain College of Technology (LNCT), Bhopal',
+    degree: 'B.Tech',
+    cgpa: 9.05,
+    graduationYear: 2029,
+    tenthPercentage: 91,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Ram Shanti Vidya Mandir, Pandhurna',
+    twelfthPercentage: 87.20,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'City School of Educational Institute, Pandhurna'
+  },
+  {
+    name: 'Madhav Raj',
+    college: 'Lakshmi Narain College of Technology (LNCT), Bhopal',
+    degree: 'B.Tech',
+    cgpa: 7.9,
+    graduationYear: 2029,
+    tenthPercentage: 80,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 78,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Not specified on resume'
+  },
+
+  // ---- Deliberately manipulated records below (8) ----
+  {
+    name: 'Mohd Bashar',
+    college: 'Lakshmi Narain College of Technology (LNCT), Bhopal',
+    degree: 'B.Tech',
+    cgpa: 5.42, // MANIPULATED — resume claims 8.24
+    graduationYear: 2029,
+    tenthPercentage: 80,
+    tenthPassingYear: 2022,
+    tenthSchool: 'Kendriya Vidyalaya New Cantt, Prayagraj',
+    twelfthPercentage: 84.6,
+    twelfthPassingYear: 2024,
+    twelfthSchool: 'Kendriya Vidyalaya New Cantt, Prayagraj'
+  },
+  {
+    name: 'Manthan Nagrani',
+    college: 'Lakshmi Narain College of Technology (LNCT)',
+    degree: 'B.Tech',
+    cgpa: 7.0,
+    graduationYear: 2026, // MANIPULATED — resume implies 2029
+    tenthPercentage: 80,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 78,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Not specified on resume'
+  },
+  {
+    name: 'Nikunj Malviya',
+    college: 'LNCT Bhopal, Madhya Pradesh',
+    degree: 'B.Tech',
+    cgpa: 8.52,
+    graduationYear: 2029,
+    tenthPercentage: 68, // MANIPULATED — resume claims 91.8
+    tenthPassingYear: 2023,
+    tenthSchool: 'R.D Convent School',
+    twelfthPercentage: 87.6,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'R.D Convent School'
+  },
+  {
+    name: 'Parth Soni',
+    college: 'Lakshmi Narain College of Technology, Bhopal (RGPV)',
+    degree: 'B.Tech',
+    cgpa: 4.3, // MANIPULATED — resume claims 7.7
+    graduationYear: 2029,
+    tenthPercentage: 80,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Not specified on resume',
+    twelfthPercentage: 78,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Not specified on resume'
+  },
+  {
+    name: 'Mayank Yadav',
+    college: 'Sagar Institute of Research & Technology, Bhopal', // MANIPULATED — resume: LNCT
+    degree: 'B.Tech',
+    cgpa: 6.00,
+    graduationYear: 2029,
+    tenthPercentage: 65.6,
+    tenthPassingYear: 2022,
+    tenthSchool: 'St. Montfort School',
+    twelfthPercentage: 60.6,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Dynamic Public School'
+  },
+  {
+    name: 'Manvee Chouhan',
+    college: 'Lakshmi Narain College of Technology (LNCT), Bhopal',
+    degree: 'B.Tech',
+    cgpa: 8.38,
+    graduationYear: 2029,
+    tenthPercentage: 94.6,
+    tenthPassingYear: 2023,
+    tenthSchool: 'Navnidh Hassomal Lakhani Public School, Bairagarh, Bhopal',
+    twelfthPercentage: 61.2, // MANIPULATED — resume claims 86.8
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'Navnidh Hassomal Lakhani Public School, Bairagarh, Bhopal'
+  },
+  {
+    name: 'Poorvi Agrawal',
+    college: 'LNCT Group of Colleges, Bhopal',
+    degree: 'B.Tech',
+    cgpa: 6.50, // MANIPULATED — resume claims 9.05
+    graduationYear: 2029,
+    tenthPercentage: 95,
+    tenthPassingYear: 2023,
+    tenthSchool: "St. Joseph's Convent Girls Senior Secondary School, Jabalpur",
+    twelfthPercentage: 80,
+    twelfthPassingYear: 2025,
+    twelfthSchool: 'APN School, Jabalpur'
   }
+  // Palak Nayak intentionally omitted — no official record exists for her.
 ];
 
 async function seed() {

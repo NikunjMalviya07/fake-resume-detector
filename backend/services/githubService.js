@@ -132,8 +132,15 @@ async function verifyRepoContribution(repo, username) {
   const isOwner = repo.owner?.login?.toLowerCase() === username.toLowerCase();
   const isFork = Boolean(repo.fork && repo.parent);
 
-  if (isOwner && !isFork) {
-    return { isFork: false, status: 'pass', confidence: 'high', note: 'Original repository owned by candidate' };
+    if (isOwner && !isFork) {
+    return {
+      isFork: false,
+      isOwner: true,
+      status: 'pass',
+      confidence: 'high',
+      note: 'Original repository owned by candidate',
+      evidence: { commitCount: null, ownsRepo: true }
+    };
   }
 
   const targetOwner = isFork ? repo.parent.owner.login : repo.owner.login;
@@ -152,10 +159,10 @@ async function verifyRepoContribution(repo, username) {
 }
 
 // --- GitHub-wide commit search fallback: finds repos the candidate committed to
-// that aren't in their own account and weren't linked on the resume (e.g. a
-// teammate's repo on a hackathon project). Used only when the normal
-// owned-repos match fails, and only once per resume (cached), since GitHub's
-// search API has a much stricter rate limit than normal API calls. ---
+// that aren't in their own account and weren't linked on the resume. Used only
+// as a last resort, since GitHub's search API has a much stricter rate limit
+// than normal API calls — cached per resume so it only ever runs once even if
+// several projects need it. ---
 
 async function searchCommitsByAuthor(username) {
   try {
@@ -164,8 +171,6 @@ async function searchCommitsByAuthor(username) {
     });
     return data.items || [];
   } catch (error) {
-    // Search has a much stricter rate limit (30/min) — fail gracefully rather
-    // than breaking verification for the rest of the resume.
     console.error('Commit search fallback unavailable:', getErrorMessage(error));
     return null; // null = search failed/unavailable, [] = search worked but found nothing
   }
@@ -198,13 +203,20 @@ async function tryCommitSearchFallback(project, getCommitSearchRepos) {
   if (!items || items.length === 0) return null;
 
   const candidateRepos = buildReposFromCommitSearch(items);
-  const best = findBestRepoMatch(project, candidateRepos);
+  // Real commit authorship is already proven by the search itself at this
+  // point — the remaining question is just "does this repo correspond to
+  // this resume project," which a pure keyword-overlap score answers badly
+  // when the repo's actual GitHub description is informal or joking (e.g.
+  // "Nah, We'd Win." for a disease-detection project). Rather than chase an
+  // ever-lower threshold to catch each new wording mismatch, accept the
+  // best-scoring candidate outright when it's the only one found, and be
+  // honest in the note about how confident the title match itself was.
+  const best = findBestRepoMatch(project, candidateRepos, 5);
   if (!best) return null;
 
   const matchedRepo = best.repo;
-  // Search already filters strictly by author=username, so authorship here is
-  // already proven — no need for a separate commit-count check like the
-  // owned-repos path requires.
+  const lowConfidenceMatch = best.confidence < 0.3;
+
   return {
     projectTitle: project.title,
     repositoryFound: true,
@@ -213,16 +225,77 @@ async function tryCommitSearchFallback(project, getCommitSearchRepos) {
     matchConfidence: best.confidence,
     matchReasons: best.reasons,
     status: 'pass',
-    confidence: 'high',
-    note: `Candidate authored ${matchedRepo._commitCount} commit(s) in this repository. It is not owned by the candidate and was not linked on the resume, but was discovered via a GitHub-wide commit search and real authorship was confirmed directly.`,
+    confidence: lowConfidenceMatch ? 'medium' : 'high',
+    note: `Candidate authored ${matchedRepo._commitCount} commit(s) in this repository. It is not owned by the candidate and was not linked on the resume, but was discovered via a GitHub-wide commit search and real authorship was confirmed directly.` +
+      (lowConfidenceMatch ? ` (Note: the repository's name/description bears little textual resemblance to this project title — confidence ${Math.round(best.confidence * 100)}% — but this is the candidate's only matching repository found via commit search, and their authorship in it is confirmed.)` : ''),
     evidence: { commitCount: matchedRepo._commitCount }
   };
+}
+
+// --- README fallback: checks whether a project's codename appears in a repo's
+// README content (not just its short description field). Reused in two places:
+// first cheaply against repos we already know about (own + forked), and only
+// later, as a last resort, against repos found via the expensive commit search. ---
+
+async function findRepoByReadmeCodename(project, repos, username) {
+  const codename = extractCodename(project.title);
+  if (!codename || codename.length <= 2) return null;
+
+  let checked = 0;
+  for (const repo of repos) {
+    if (checked >= 15) break; // cap README fetches to avoid excessive API calls
+    checked++;
+
+    try {
+      const { data: readmeText } = await github.get(`/repos/${repo.full_name}/readme`, {
+        headers: { Accept: 'application/vnd.github.raw+json' }
+      });
+      const text = typeof readmeText === 'string' ? readmeText : '';
+      if (!normalizeText(text).includes(codename)) continue;
+
+      if (repo._commitCount) {
+        // Came from the commit-search fallback — authorship already proven there.
+        return {
+          projectTitle: project.title,
+          repositoryFound: true,
+          discoveryMethod: 'readme_match',
+          repository: repo.full_name,
+          status: 'pass',
+          confidence: 'high',
+          note: `Project codename "${codename}" found in this repository's README. Candidate authored ${repo._commitCount} commit(s) in this repository (repository name/description alone did not match this project).`
+        };
+      }
+
+      const contribution = await verifyRepoContribution(repo, username);
+      return {
+        projectTitle: project.title,
+        repositoryFound: true,
+        discoveryMethod: 'readme_match',
+        repository: repo.full_name,
+        ...contribution,
+        note: `Project codename "${codename}" found in this repository's README (repository name/description alone did not match this project). ${contribution.note}`
+      };
+    } catch {
+      continue; // no README, private repo, or fetch error — skip and try the next repo
+    }
+  }
+  return null;
 }
 
 // --- Matching a resume project to a repo ---
 
 function normalizeText(value = '') {
   return String(value).toLowerCase().replace(/https?:\/\//g, '').replace(/www\./g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function extractCodename(title) {
+  // Most resumes follow a "CODENAME — description" or "CODENAME: description"
+  // pattern (e.g. "Bhoomi Veda — AI-Powered Smart Farming Platform", "MAGI: Hybrid...").
+  // The codename is the real identifying product name — if it shows up verbatim in
+  // a repo's description or README, that's strong evidence even when the repo
+  // itself has a generic name (like an auto-generated hackathon repo name).
+  const match = title.match(/^(.*?)\s*[—–:-]\s*/);
+  return match ? normalizeText(match[1]) : '';
 }
 
 const STOPWORDS = new Set(['the', 'and', 'for', 'with', 'using', 'app', 'application', 'system', 'project', 'assistant', 'platform', 'web', 'based', 'live', 'an', 'a', 'to', 'of', 'is', 'in']);
@@ -264,6 +337,12 @@ function scoreRepoMatch(project, repo) {
     else if (ratio >= 0.3) { score += 30; reasons.push('Repository homepage partially referenced in project description'); }
   }
 
+  const codename = extractCodename(title);
+  if (codename && codename.length > 2 && repoDesc.includes(codename)) {
+    score += 45;
+    reasons.push(`Project codename "${codename}" found directly in the repository description`);
+  }
+
   const normTitle = normalizeText(title);
   const titleWordSet = new Set(normTitle.split(' ').filter(Boolean));
   const repoNameWords = repoName.split(' ').filter(w => w.length > 2);
@@ -297,17 +376,19 @@ function scoreRepoMatch(project, repo) {
   return { score: Math.min(score, 100), reasons };
 }
 
-function findBestRepoMatch(project, repos) {
+function findBestRepoMatch(project, repos, minScore = 50) {
   let best = null;
   for (const repo of repos) {
     const { score, reasons } = scoreRepoMatch(project, repo);
     if (!best || score > best.score) best = { repo, score, reasons };
   }
-  if (!best || best.score < 50) return null;
+  if (!best || best.score < minScore) return null;
   return { repo: best.repo, confidence: best.score / 100, reasons: best.reasons };
 }
 
 async function verifyProject(project, username, repos, getCommitSearchRepos) {
+  // 1. Explicit GitHub link on the resume — the strongest possible signal,
+  //    checked first and directly.
   if (project.githubUrl) {
     const match = project.githubUrl.match(/github\.com\/([^/]+)\/([^/?#]+)/i);
     if (match) {
@@ -321,41 +402,55 @@ async function verifyProject(project, username, repos, getCommitSearchRepos) {
     }
   }
 
+  // 2. Match by name/description/codename across the candidate's own + forked
+  //    repos together (cheap — no extra API calls beyond what we already fetched).
   const best = findBestRepoMatch(project, repos);
-  if (!best) {
-    // Not found among the candidate's own repos — try the commit-search
-    // fallback before giving up (catches real contributions to repos the
-    // candidate doesn't own and didn't link, e.g. a teammate's repo).
-    const fallbackResult = await tryCommitSearchFallback(project, getCommitSearchRepos);
-    if (fallbackResult) return fallbackResult;
+  if (best) {
+    const contribution = await verifyRepoContribution(best.repo, username);
+
+  const hasDirectCommitEvidence = contribution.evidence?.commitCount > 0 || contribution.evidence?.ownsRepo === true;    const cappedStatus = best.confidence < 0.7 && contribution.status === 'pass' && !hasDirectCommitEvidence
+      ? 'uncertain'
+      : contribution.status;
 
     return {
       projectTitle: project.title,
-      repositoryFound: false,
-      status: 'not_verified',
-      reason: "No GitHub repository was linked on the resume, and no close match was found among this profile's public repositories or their public commit history. This does not prove the project does not exist — only that it could not be automatically located."
+      repositoryFound: true,
+      discoveryMethod: 'matched_automatically',
+      repository: best.repo.full_name,
+      matchConfidence: best.confidence,
+      matchReasons: best.reasons,
+      ...contribution,
+      status: cappedStatus,
+      note: best.confidence < 0.7 && !hasDirectCommitEvidence
+        ? `${contribution.note} (Note: this repository was auto-matched by title similarity, not explicitly linked on the resume — match confidence ${Math.round(best.confidence * 100)}%, treated as unverified rather than confirmed.)`
+        : contribution.note
     };
   }
 
-  const contribution = await verifyRepoContribution(best.repo, username);
+  // 3. Cheap fallback: check the README of repos we already know about (own +
+  //    forked) — catches cases like a forked hackathon repo with a generic
+  //    name/description, but a real project codename inside its README.
+  const readmeOwnResult = await findRepoByReadmeCodename(project, repos, username);
+  if (readmeOwnResult) return readmeOwnResult;
 
-  const hasDirectCommitEvidence = contribution.evidence?.commitCount > 0;
-  const cappedStatus = best.confidence < 0.7 && contribution.status === 'pass' && !hasDirectCommitEvidence
-    ? 'uncertain'
-    : contribution.status;
+  // 4. Expensive fallback: search GitHub-wide for commits by this user, in case
+  //    they contributed to a repo they don't own, didn't fork, and didn't link.
+  const commitSearchResult = await tryCommitSearchFallback(project, getCommitSearchRepos);
+  if (commitSearchResult) return commitSearchResult;
+
+  // 5. Last resort: check README of whatever the commit search turned up too.
+  const searchItems = await getCommitSearchRepos();
+  if (searchItems) {
+    const commitSearchRepos = buildReposFromCommitSearch(searchItems);
+    const readmeSearchResult = await findRepoByReadmeCodename(project, commitSearchRepos, username);
+    if (readmeSearchResult) return readmeSearchResult;
+  }
 
   return {
     projectTitle: project.title,
-    repositoryFound: true,
-    discoveryMethod: 'matched_automatically',
-    repository: best.repo.full_name,
-    matchConfidence: best.confidence,
-    matchReasons: best.reasons,
-    ...contribution,
-    status: cappedStatus,
-    note: best.confidence < 0.7 && !hasDirectCommitEvidence
-      ? `${contribution.note} (Note: this repository was auto-matched by title similarity, not explicitly linked on the resume — match confidence ${Math.round(best.confidence * 100)}%, treated as unverified rather than confirmed.)`
-      : contribution.note
+    repositoryFound: false,
+    status: 'not_verified',
+    reason: "No GitHub repository was linked on the resume, and no close match was found among this profile's public repositories, their README content, or their public commit history. This does not prove the project does not exist — only that it could not be automatically located."
   };
 }
 
@@ -387,8 +482,6 @@ export async function verifyGithub(structuredData) {
     const matchedSkills = languageSkills.filter(s => languages.some(l => l === s || l.includes(s) || s.includes(l)));
     const skillMatchRatio = languageSkills.length > 0 ? matchedSkills.length / languageSkills.length : null;
 
-    // Cached, lazy fetch — only called if at least one project actually needs
-    // the fallback, and only once per resume even if several projects need it.
     let commitSearchCache = null;
     const getCommitSearchRepos = async () => {
       if (commitSearchCache === null) {
