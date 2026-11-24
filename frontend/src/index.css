@@ -1,3 +1,182 @@
 @import "tailwindcss";
 
-body { @apply bg-slate-950 text-slate-100; font-family: system-ui, sans-serif; }
+/* ---------- Design tokens: Midnight Forensics ---------- */
+:root {
+  --bg: #070b14;
+  --surface: #0f1626;
+  --surface-2: #131c30;
+  --line: #1c2740;
+  --line-hover: rgba(45, 212, 239, 0.35);
+  --ink: #e9eef8;
+  --muted: #8794ae;
+  --accent: #2dd4ef;
+  --flag: #f5b544;
+  --pass: #34d399;
+  --partial: #fbbf24;
+  --uncertain: #94a3b8;
+  --fail: #f87171;
+  --code-highlight: #8794ae; /* owner decision: change ONLY this if it looks weak (e.g. #2dd4ef) */
+}
+
+/* Tailwind v4 has no tailwind.config.js: tokens are mapped here. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-flag: var(--flag);
+  --color-pass: var(--pass);
+  --color-partial: var(--partial);
+  --color-uncertain: var(--uncertain);
+  --color-fail: var(--fail);
+  --color-code-hl: var(--code-highlight);
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* ---------- Base ---------- */
+html { color-scheme: dark; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.02em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- Background layers (use inside <Backdrop />) ---------- */
+.bg-grid {
+  background-image:
+    linear-gradient(rgba(233, 238, 248, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233, 238, 248, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.bg-glow { background: radial-gradient(900px circle at 50% -10%, rgba(45, 212, 239, 0.12), transparent 60%); }
+.bg-grain {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.03'/></svg>");
+}
+
+/* ---------- Spotlight card ---------- */
+.spot {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background-color: var(--surface);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(45, 212, 239, 0.1), transparent 60%);
+}
+/* boxes that contain an image: barely-there hover */
+.spot-image::before {
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(45, 212, 239, 0.05), transparent 60%);
+}
+.spot:active { border-color: var(--line-hover); }
+@media (hover: hover) {
+  .spot:hover { border-color: var(--line-hover); }
+  .spot:hover::before { opacity: 1; }
+  .spot-lift:hover { transform: translateY(-2px); }
+}
+
+/* ---------- Image that melts into its box ---------- */
+.img-fade {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 40%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 40%);
+}
+@media (min-width: 768px) {
+  .img-fade {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 45%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 45%);
+  }
+}
+
+/* ---------- Code block line fade-in ---------- */
+.code-line { opacity: 0; animation: code-in 0.4s ease forwards; }
+@keyframes code-in { to { opacity: 1; } }
+
+/* ---------- Cursor glow (Home page only) ---------- */
+.cursor-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 500px;
+  height: 500px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(20px);
+  background: radial-gradient(circle, rgba(45, 212, 239, 0.18) 0%, transparent 65%);
+}
+
+/* ---------- Auth Parallax & Interactive Image Panel ---------- */
+.auth-img {
+  transform: translate3d(calc(var(--px, 0) * -12px), calc(var(--py, 0) * -12px), 0) scale(1.06);
+  will-change: transform;
+  transition: transform 0.15s ease-out;
+}
+.auth-chip-1 {
+  transform: translate3d(calc(var(--px, 0) * 18px), calc(var(--py, 0) * 18px), 0);
+  will-change: transform;
+}
+.auth-chip-2 {
+  transform: translate3d(calc(var(--px, 0) * 28px), calc(var(--py, 0) * 28px), 0);
+  will-change: transform;
+}
+.auth-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(360px circle at var(--gx, 50%) var(--gy, 50%), rgba(45, 212, 239, 0.14), transparent 60%);
+}
+
+/* Touch devices chip drift animation */
+@media (hover: none) {
+  .auth-chip-float {
+    animation: authChipDrift 6s ease-in-out infinite alternate;
+  }
+}
+@keyframes authChipDrift {
+  from { transform: translateY(0px); }
+  to { transform: translateY(6px); }
+}
+
+/* Print styles for verification report */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .no-print, header, nav, aside {
+    display: none !important;
+  }
+  .print-area {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .spot {
+    border: 1px solid #e5e7eb !important;
+    background: #f9fafb !important;
+    color: #111827 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
+  .code-line { opacity: 1; }
+  .auth-img, .auth-chip-1, .auth-chip-2, .auth-chip-float { transform: none !important; }
+}

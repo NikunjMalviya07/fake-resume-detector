@@ -1,95 +1,230 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { UploadCloud, FileText, X, Loader2 } from "lucide-react";
-import { uploadResume } from "../api";
-import Card from "../components/Card";
-
-const STEPS = ["Reading the PDF", "Extracting details", "Checking college records", "Checking GitHub activity", "Contacting companies"];
-
-function Progress() {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const step = STEPS[Math.min(Math.floor(seconds / 8), STEPS.length - 1)];
-  return (
-    <div className="flex flex-col items-center gap-3 py-10 text-center">
-      <Loader2 className="h-10 w-10 animate-spin text-blue-500" />
-      <p className="font-semibold">{step}…</p>
-      <p className="text-sm text-slate-400">This takes 20–60 seconds. Please don’t close this page. ({seconds}s)</p>
-    </div>
-  );
-}
+import { useState, useId } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Loader2, Check, Circle, AlertCircle } from "lucide-react";
+import SpotCard from "../components/ui/SpotCard";
+import FileDropzone from "../components/ui/FileDropzone";
+import usePageTitle from "../hooks/usePageTitle";
+import { uploadSingleResume } from "../services/apiService";
+import { uploadCopy, BRAND_NAME } from "../content/copy";
 
 export default function Upload() {
+  usePageTitle(`Verify a resume | ${BRAND_NAME}`);
   const navigate = useNavigate();
-  const input = useRef(null);
-  const [file, setFile] = useState(null);
-  const [drag, setDrag] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
-  function pick(f) {
-    if (!f) return;
-    if (f.type !== "application/pdf" && !f.name.toLowerCase().endsWith(".pdf")) {
-      setError("Only PDF files are accepted.");
+  const [file, setFile] = useState(null);
+  const [fileError, setFileError] = useState("");
+  const [candidateEmail, setCandidateEmail] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [consent, setConsent] = useState(false);
+
+  const [isRunning, setIsRunning] = useState(false);
+  const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  const consentId = useId();
+
+  const steps = uploadCopy.stepper;
+
+  async function handleVerify(e) {
+    e.preventDefault();
+    if (!file) {
+      setFileError("Please provide a resume file.");
       return;
     }
-    setError("");
-    setFile(f);
+    if (!consent) {
+      setErrorMessage("Please confirm you have candidate permission to check this resume.");
+      return;
+    }
+
+    setIsRunning(true);
+    setErrorMessage("");
+    setCurrentStepIndex(0);
+
+    // Simulate progress through the 4 steps
+    const stepInterval = setInterval(() => {
+      setCurrentStepIndex((prev) => {
+        if (prev < steps.length - 1) return prev + 1;
+        return prev;
+      });
+    }, 2500);
+
+    try {
+      const res = await uploadSingleResume(file, { candidateEmail, githubUrl });
+      clearInterval(stepInterval);
+      setCurrentStepIndex(steps.length); // All done
+      setTimeout(() => {
+        const id = res._id || res.id;
+        navigate(`/result/${id}`);
+      }, 600);
+    } catch (err) {
+      clearInterval(stepInterval);
+      setIsRunning(false);
+      setErrorMessage(err.message || "Failed to process resume. Please try again.");
+    }
   }
 
-  async function handleUpload() {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await uploadResume(file);
-      navigate(`/resume/${data._id}`);
-    } catch (err) {
-      setError(err.message);
-      setLoading(false);
-    }
+  function handleTryAgain() {
+    setErrorMessage("");
+    setIsRunning(false);
+    setCurrentStepIndex(0);
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <h1 className="mb-1 text-2xl font-bold">Check a resume</h1>
-      <p className="mb-6 text-sm text-slate-400">Upload a PDF to verify its claims and get a credibility score.</p>
+    <div className="mx-auto max-w-2xl space-y-8 pb-16">
+      {/* Header */}
+      <div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-normal text-ink">
+          {uploadCopy.heading}
+        </h1>
+        <p className="mt-2 text-sm text-muted">
+          {uploadCopy.support}
+        </p>
+      </div>
 
-      <Card>
-        {loading ? <Progress /> : (
-          <>
+      {isRunning ? (
+        /* Progress Stepper Card */
+        <SpotCard className="p-6 sm:p-10 space-y-8">
+          <div className="text-center space-y-2">
+            <h2 className="font-serif text-2xl text-ink">Analyzing resume claims…</h2>
+            <p className="text-xs text-muted font-sans">
+              Cross-checking education databases, GitHub repositories, and employer records.
+            </p>
+          </div>
+
+          <div className="space-y-4 max-w-md mx-auto pt-4">
+            {steps.map((stepText, idx) => {
+              const isDone = idx < currentStepIndex;
+              const isCurrent = idx === currentStepIndex;
+
+              return (
+                <div
+                  key={stepText}
+                  className={`flex items-center gap-4 rounded-xl border p-4 transition-all duration-300 ${
+                    isCurrent
+                      ? "border-accent/40 bg-accent/5 text-ink"
+                      : isDone
+                      ? "border-line bg-surface-2 text-muted"
+                      : "border-transparent text-muted/40"
+                  }`}
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-surface">
+                    {isDone ? (
+                      <Check className="h-4 w-4 text-pass" />
+                    ) : isCurrent ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                    ) : (
+                      <Circle className="h-3 w-3 text-muted/30" />
+                    )}
+                  </span>
+                  <span className="font-sans text-sm font-medium">
+                    {stepText}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </SpotCard>
+      ) : (
+        /* Form Card */
+        <SpotCard className="p-6 sm:p-8 space-y-6">
+          {errorMessage && (
             <div
-              onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-              onDragLeave={() => setDrag(false)}
-              onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}
-              className={`flex flex-col items-center rounded-2xl border-2 border-dashed px-4 py-10 text-center transition-colors ${drag ? "border-blue-500 bg-blue-500/10" : "border-slate-700"}`}
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-xl border border-fail/40 bg-fail/10 p-4 text-xs font-mono text-fail"
             >
-              <UploadCloud className="h-10 w-10 text-blue-500" />
-              <p className="mt-3 font-medium">Drag and drop a PDF here</p>
-              <input ref={input} type="file" accept="application/pdf" className="hidden" onChange={(e) => pick(e.target.files[0])} />
-              <button onClick={() => input.current.click()} className="mt-4 rounded-xl border border-blue-500/50 px-4 py-2 text-sm text-blue-400 hover:bg-blue-500/10">Browse files</button>
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleTryAgain}
+                className="underline underline-offset-2 hover:text-ink"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleVerify} className="space-y-6">
+            <FileDropzone
+              file={file}
+              onFileSelect={(f) => {
+                setFile(f);
+                setFileError("");
+              }}
+              onFileRemove={() => setFile(null)}
+              error={fileError}
+              onError={setFileError}
+            />
+
+            <div className="grid gap-4 sm:grid-cols-2 pt-2">
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-1.5">
+                  GitHub profile / project (optional)
+                </label>
+                <input
+                  type="url"
+                  value={githubUrl}
+                  onChange={(e) => setGithubUrl(e.target.value)}
+                  placeholder="https://github.com/candidate"
+                  className="h-11 w-full rounded-xl border border-line bg-surface-2 px-3.5 text-base text-ink placeholder:text-muted/50 focus:border-accent focus:outline-none transition-colors"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-1.5">
+                  Candidate email (optional)
+                </label>
+                <input
+                  type="email"
+                  value={candidateEmail}
+                  onChange={(e) => setCandidateEmail(e.target.value)}
+                  placeholder="candidate@example.com"
+                  className="h-11 w-full rounded-xl border border-line bg-surface-2 px-3.5 text-base text-ink placeholder:text-muted/50 focus:border-accent focus:outline-none transition-colors"
+                />
+              </div>
             </div>
 
-            {file && (
-              <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3">
-                <FileText className="h-5 w-5 shrink-0 text-blue-500" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{file.name}</p>
-                  <p className="text-xs text-slate-400">{Math.max(1, Math.round(file.size / 1024))} KB</p>
-                </div>
-                <button onClick={() => { setFile(null); input.current.value = ""; }} aria-label="Remove file"><X className="h-4 w-4 text-slate-400" /></button>
-              </div>
-            )}
+            <div className="flex items-start gap-3 pt-2">
+              <input
+                id={consentId}
+                type="checkbox"
+                required
+                checked={consent}
+                onChange={(e) => {
+                  setConsent(e.target.checked);
+                  if (errorMessage) setErrorMessage("");
+                }}
+                className="mt-1 h-4 w-4 rounded border-line bg-surface-2 text-accent focus:ring-accent"
+              />
+              <label htmlFor={consentId} className="text-xs text-muted leading-relaxed cursor-pointer select-none">
+                {uploadCopy.consent}
+              </label>
+            </div>
 
-            {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
-            <button disabled={!file} onClick={handleUpload} className="mt-4 h-11 w-full rounded-xl bg-blue-500 font-semibold hover:bg-blue-600 disabled:opacity-40">
-              Analyze resume
-            </button>
-          </>
-        )}
-      </Card>
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={!file}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-[#04141A] transition hover:shadow-[0_0_24px_rgba(45,212,239,0.35)] disabled:opacity-40 disabled:hover:shadow-none"
+              >
+                {uploadCopy.button}
+              </button>
+            </div>
+          </form>
+        </SpotCard>
+      )}
+
+      {/* Link below form */}
+      <div className="text-center pt-2">
+        <Link
+          to="/bulk"
+          className="text-xs font-mono text-muted hover:text-accent underline underline-offset-4 transition-colors"
+        >
+          {uploadCopy.bulkLink}
+        </Link>
+      </div>
     </div>
   );
 }
