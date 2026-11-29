@@ -9,6 +9,7 @@ import ResultEmail from "../components/result/ResultEmail";
 import usePageTitle from "../hooks/usePageTitle";
 import { getVerificationById } from "../services/apiService";
 import { resultCopy, BRAND_NAME } from "../content/copy";
+import Button from "../components/ui/Button";
 
 const SECTIONS = [
   { key: "", label: "Overview", path: "" },
@@ -20,7 +21,6 @@ const SECTIONS = [
 
 export default function Result() {
   const { id, section = "" } = useParams();
-  const navigate = useNavigate();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
