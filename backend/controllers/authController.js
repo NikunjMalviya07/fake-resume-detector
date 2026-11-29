@@ -1,55 +1,92 @@
-const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:2862";
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import User from '../model/User.js';
 
-function authHeader() {
-  const token = localStorage.getItem("token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-async function request(path, options = {}) {
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: "include",
-    ...options,
-    headers: { ...authHeader(), ...(options.headers || {}) },
+function signToken(user) {
+  return jwt.sign(
+    { id: user._id, email: user.email, name: user.name },
+    process.env.JWT_SECRET,
+    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+  );
+}
+
+function setAuthCookie(res, token) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.cookie('token', token, {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   });
-  let data = null;
-  try { data = await res.json(); } catch { /* empty body */ }
-  if (!res.ok) {
-    const err = new Error(data?.message || data?.error || `Request failed (${res.status})`);
-    err.status = res.status;
-    throw err;
+}
+
+export async function signup(req, res) {
+  const { name, email, password, orgName } = req.body;
+
+  if (!name || !email || !password) {
+    return res.status(400).json({ error: 'Name, email, and password are required' });
   }
-  return data;
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Please provide a valid email address' });
+  }
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  }
+
+  const existing = await User.findOne({ email: email.toLowerCase().trim() });
+  if (existing) {
+    return res.status(409).json({ error: 'An account with this email already exists' });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const user = await User.create({ name: name.trim(), email: email.toLowerCase().trim(), passwordHash, orgName });
+
+  const token = signToken(user);
+  setAuthCookie(res, token);
+
+  res.status(201).json({ id: user._id, name: user.name, email: user.email, orgName: user.orgName, token });
 }
 
-const json = (method, body) => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
+export async function login(req, res) {
+  const { email, password } = req.body;
 
-export async function signup(body) {
-  const data = await request("/api/auth/signup", json("POST", body));
-  if (data?.token) localStorage.setItem("token", data.token);
-  return data;
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required' });
+  }
+
+  const user = await User.findOne({ email: email.toLowerCase().trim() });
+  if (!user) {
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+
+  const match = await bcrypt.compare(password, user.passwordHash);
+  if (!match) {
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+
+  const token = signToken(user);
+  setAuthCookie(res, token);
+
+  res.status(200).json({ id: user._id, name: user.name, email: user.email, orgName: user.orgName, token });
 }
 
-export async function login(body) {
-  const data = await request("/api/auth/login", json("POST", body));
-  if (data?.token) localStorage.setItem("token", data.token);
-  return data;
+export function logout(req, res) {
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
+  });
+  res.status(200).json({ message: 'Logged out' });
 }
 
-export async function logout() {
-  const data = await request("/api/auth/logout", { method: "POST" });
-  localStorage.removeItem("token");
-  return data;
+export async function getMe(req, res) {
+  const user = await User.findById(req.user.id).select('-passwordHash');
+  if (!user) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+  res.json(user);
 }
-
-export function uploadResume(file) {
-  const fd = new FormData();
-  fd.append("file", file); // field name must be "file"
-  return request("/api/resume/upload", { method: "POST", body: fd });
-}
-export const getResume = (id) => request(`/api/resume/${id}`);
-export const getHistory = () => request("/api/resume/history");
-export const deleteResume = (id) => request(`/api/resume/${id}`, { method: "DELETE" });
