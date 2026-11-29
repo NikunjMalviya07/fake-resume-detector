@@ -1,12 +1,15 @@
+import os
 from fastapi import FastAPI, UploadFile, File
 import pytesseract
 from pdf2image import convert_from_bytes
-import pdfplumber
 import io
 
 app = FastAPI()
 
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+# Only needed on Windows for local dev — on Linux (Docker/Render),
+# tesseract is installed system-wide and found automatically on PATH.
+if os.name == "nt":
+    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 @app.post("/extract-text")
 async def extract_text(file: UploadFile = File(...)):
