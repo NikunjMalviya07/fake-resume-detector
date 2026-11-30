@@ -55,10 +55,10 @@ fake-resume-detector/
 
 - [x] GitHub repo structured into frontend / backend / ocr-service
 - [x] FastAPI OCR endpoint built and tested (Tesseract + Poppler), verified via Postman
-- [ ] Node backend orchestration layer connecting to OCR service
-- [ ] Rule-based verification logic (education, email, GitHub checks)
-- [ ] Frontend upload + results UI
-- [ ] End-to-end integration and deployment
+- [x] Node backend orchestration layer connecting to OCR service
+- [x] Rule-based verification logic (education, email, GitHub checks)
+- [x] Frontend upload + results UI
+- [x] End-to-end integration and deployment
 
 ## Setup
 
